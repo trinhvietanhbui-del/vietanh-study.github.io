@@ -371,7 +371,7 @@
       </div>
     </div>
     <div class="hud">
-      <button class="btn hidden" type="button" id="homeBtn">Trang chủ</button>
+      <button class="btn" type="button" id="homeBtn">Trang chủ</button>
       <div class="stat-chip" id="doneChip">Đã làm: 0/0</div>
       <div class="stat-chip ok" id="rightChip">Số câu đúng: 0</div>
       <div class="stat-chip" id="wrongChip" style="background:var(--bad-bg);border-color:#fecaca;color:var(--bad-text);">Số câu sai: 0</div>
@@ -995,7 +995,6 @@ function updateHud() {
 }
 
 function showHome() {
-  document.getElementById("homeBtn").classList.add("hidden");
   document.getElementById("homeView").classList.remove("hidden");
   document.getElementById("quizView").classList.add("hidden");
   document.getElementById("shuffleTopBtn").classList.add("hidden");
@@ -1012,7 +1011,6 @@ function startQuiz() {
   buildSession();
   elapsedSec = 0;
   startTimer();
-  document.getElementById("homeBtn").classList.remove("hidden");
   document.getElementById("homeView").classList.add("hidden");
   document.getElementById("quizView").classList.remove("hidden");
   document.getElementById("shuffleTopBtn").classList.remove("hidden");
