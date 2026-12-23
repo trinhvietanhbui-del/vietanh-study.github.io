@@ -310,9 +310,11 @@
   /* Tối ưu thao tác trên điện thoại: vùng chạm lớn, không bị thanh đầu trang che */
   button, input, label { -webkit-tap-highlight-color: transparent; }
   button, .chip { touch-action: manipulation; }
-  #startQuizBtn { position: relative; z-index: 20; pointer-events: auto; touch-action: manipulation; cursor: pointer; }
-  #lessonChips .chip { cursor: pointer; user-select: none; -webkit-user-select: none; }
-  #lessonChips input { pointer-events: auto; }
+  button { position: relative; }
+  .panel-head, .panel-head * { pointer-events: auto; }
+  #homeView { position: relative; isolation: isolate; }
+  #startQuizBtn { cursor: pointer; -webkit-appearance: none; appearance: none; }
+  #startQuizBtn { position: relative; z-index: 2; pointer-events: auto; }
   @media (max-width: 700px) {
     .topbar { position: relative; }
     .topbar-inner { padding: 12px 14px; align-items: flex-start; }
@@ -335,6 +337,9 @@
     .filter-row { align-items: flex-start; flex-direction: column; gap: 8px; }
     .filter-label { font-size: .8rem; }
     #groupModeChips, #lessonChips { width: 100%; display: flex !important; flex-wrap: wrap; gap: 8px !important; }
+    .lesson-picker { width: 100%; }
+    .lesson-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 9px; }
+    .lesson-actions .preset-btn { min-height: 40px; }
     .chip { min-height: 42px; padding: 9px 13px; font-size: .9rem; }
     /* Checkbox vẫn hiện rõ trên màn hình cảm ứng, không phụ thuộc trạng thái màu */
     #lessonChips .chip input {
@@ -342,8 +347,6 @@
       flex: 0 0 18px; accent-color: #fff; opacity: 1; position: static;
     }
     #lessonChips .chip.active input { accent-color: #fff; }
-    #lessonChips .chip { min-width: 86px; justify-content: flex-start; }
-    #startQuizBtn { position: relative; z-index: 50; pointer-events: auto; }
     .controls-bar { align-items: flex-start; flex-direction: column; }
     .checks { flex-direction: column; gap: 12px; }
     .checks label { min-height: 38px; line-height: 1.4; }
@@ -441,10 +444,12 @@
 
     <div class="filter-row">
       <span class="filter-label">Bài học (chọn nhiều):</span>
-      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;width:100%;">
-        <div id="lessonChips" style="display:flex;flex-wrap:wrap;gap:6px;flex:1 1 100%;"></div>
-        <button class="btn btn-soft" type="button" id="selectAllLessonsBtn">Chọn tất cả</button>
-        <button class="btn" type="button" id="clearLessonsBtn">Bỏ chọn</button>
+      <div class="lesson-picker">
+        <div class="lesson-actions">
+          <button class="preset-btn" type="button" id="selectAllLessonsBtn">Chọn tất cả</button>
+          <button class="preset-btn" type="button" id="clearLessonsBtn">Bỏ chọn hết</button>
+        </div>
+        <div id="lessonChips" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
       </div>
     </div>
 
@@ -454,10 +459,7 @@
         <label><input type="checkbox" id="shuffleOptCheck" checked> Xáo trộn đáp án A/B/C/D</label>
         <label><input type="checkbox" id="instantCheck" checked> Khóa & kiểm tra ngay khi chọn</label>
       </div>
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-        <div style="font-size:0.86rem;color:var(--muted);font-weight:700;" id="homeTotalInfo">Tổng: 28 câu</div>
-        <button class="btn" type="button" id="clearQuestionHistoryBtn">Xóa lịch sử chống lặp</button>
-      </div>
+      <div style="font-size:0.86rem;color:var(--muted);font-weight:700;" id="homeTotalInfo">Tổng: 28 câu</div>
     </div>
   </section>
 
@@ -658,62 +660,60 @@ function saveImageHistory(prefix, ids) {
   catch (_) { /* Chế độ riêng tư có thể chặn localStorage; đề vẫn hoạt động bình thường. */ }
 }
 
-// Lịch sử chống lặp câu hỏi: ưu tiên câu ít được chọn nhất trên thiết bị/trình duyệt này.
-const QUESTION_HISTORY_KEY = "hk1_question_history_v1";
-function readQuestionHistory() {
-  try {
-    const value = JSON.parse(localStorage.getItem(QUESTION_HISTORY_KEY) || "{}");
-    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
-  } catch (_) { return {}; }
-}
-function writeQuestionHistory(history) {
-  try { localStorage.setItem(QUESTION_HISTORY_KEY, JSON.stringify(history)); }
-  catch (_) { /* Nếu trình duyệt chặn lưu trữ, quiz vẫn tiếp tục hoạt động. */ }
-}
-function clearQuestionHistory() {
-  if (!confirm("Xóa lịch sử chống lặp câu hỏi trên thiết bị này? Sau đó các câu đã làm có thể xuất hiện lại.")) return;
-  try { localStorage.removeItem(QUESTION_HISTORY_KEY); } catch (_) {}
-  alert("Đã xóa lịch sử chống lặp câu hỏi.");
-}
-
 function pickCount(bank, count, shQ, shO, prefix) {
   const requested = Math.max(0, parseInt(count, 10) || 0);
   if (!requested) return [];
+
   const filtered = bank.filter(q => selectedLessons.has(q.lesson));
   if (!filtered.length) return [];
 
-  const history = readQuestionHistory();
+  // Một lượt kiểm tra chỉ dùng tối đa số câu duy nhất đang có trong ngân hàng.
+  // Không quay vòng để bù số lượng vì như vậy sẽ làm lặp câu trong cùng lượt.
+  const target = Math.min(requested, filtered.length);
+  const recentImages = readImageHistory(prefix);
   const chosen = [];
-  const pool = filtered.slice();
+  let imageHistory = recentImages.slice();
 
-  // Mỗi lần chọn, câu có số lần xuất hiện thấp nhất được ưu tiên.
-  // Vì vậy tất cả câu phù hợp sẽ được dùng một lượt trước khi câu nào bị lặp.
-  while (chosen.length < requested && pool.length) {
-    const minCount = Math.min(...pool.map(q => Number(history[`${prefix}:${q.id}`]) || 0));
-    let candidates = pool.filter(q => (Number(history[`${prefix}:${q.id}`]) || 0) === minCount);
-    if (shQ) candidates = shuffle(candidates);
-    const selected = candidates[0];
-    chosen.push(selected);
-    history[`${prefix}:${selected.id}`] = (Number(history[`${prefix}:${selected.id}`]) || 0) + 1;
-    pool.splice(pool.findIndex(q => q.id === selected.id), 1);
+  // Lấy theo từng vòng: mỗi vòng ưu tiên câu chưa dùng trong vòng đó.
+  // Nếu người học yêu cầu nhiều hơn ngân hàng, chỉ bắt đầu lặp sau khi
+  // đã đi qua toàn bộ câu phù hợp; câu có ảnh được xoay vòng theo lịch sử.
+  while (chosen.length < target) {
+    const roundSize = target - chosen.length;
+    const alreadyChosen = new Set(chosen.map(q => q.id));
+    const remainingPool = filtered.filter(q => !alreadyChosen.has(q.id));
+    const imagePool = remainingPool.filter(q => !!(q.img || (q.imgVariants && q.imgVariants.length)));
+    const textPool = remainingPool.filter(q => !q.img && !(q.imgVariants && q.imgVariants.length));
+    const imageTarget = Math.min(imagePool.length, prefix === "s" ? roundSize : Math.round(roundSize * 0.2));
+
+    const rankedImages = imagePool.slice().sort((a, b) => {
+      const ai = imageHistory.lastIndexOf(a.id);
+      const bi = imageHistory.lastIndexOf(b.id);
+      return ai - bi;
+    });
+    const freshImages = rankedImages.filter(q => !imageHistory.slice(-Math.min(4, imageHistory.length)).includes(q.id));
+    const imageChoices = (freshImages.length >= imageTarget ? freshImages : rankedImages)
+      .slice(0, imageTarget);
+
+    const usedThisRound = new Set(imageChoices.map(q => q.id));
+    const availableText = textPool.filter(q => !usedThisRound.has(q.id));
+    let round = [...imageChoices];
+    round.push(...(shQ ? shuffle(availableText) : availableText.slice())
+      .slice(0, Math.max(0, roundSize - round.length)));
+
+    // Bù phần thiếu nếu ngân hàng có quá ít câu chữ hoặc câu có ảnh.
+    if (round.length < roundSize) {
+      const used = new Set(round.map(q => q.id));
+      const remaining = remainingPool.filter(q => !used.has(q.id));
+      round.push(...(shQ ? shuffle(remaining) : remaining.slice()).slice(0, roundSize - round.length));
+    }
+    if (shQ) round = shuffle(round);
+    chosen.push(...round);
+    imageHistory.push(...imageChoices.map(q => q.id));
   }
 
-  // Nếu số câu yêu cầu lớn hơn ngân hàng, tiếp tục lấy vòng kế tiếp,
-  // vẫn ưu tiên các câu có số lần xuất hiện thấp nhất.
-  while (chosen.length < requested) {
-    const minCount = Math.min(...filtered.map(q => Number(history[`${prefix}:${q.id}`]) || 0));
-    let candidates = filtered.filter(q => (Number(history[`${prefix}:${q.id}`]) || 0) === minCount);
-    if (shQ) candidates = shuffle(candidates);
-    const selected = candidates[0];
-    chosen.push(selected);
-    history[`${prefix}:${selected.id}`] = (Number(history[`${prefix}:${selected.id}`]) || 0) + 1;
-  }
-  writeQuestionHistory(history);
-
-  const ordered = shQ ? shuffle(chosen) : chosen;
-  return ordered.map((item, index) => {
+  saveImageHistory(prefix, imageHistory);
+  return chosen.map((item, index) => {
     const cloned = JSON.parse(JSON.stringify(item));
-    cloned.sourceQuestionId = item.id;
     cloned.id = `${prefix}_${item.id}_${index}`;
     if (Array.isArray(cloned.imgVariants) && cloned.imgVariants.length) {
       const variantKey = `quiz_img_variant_${prefix}_${item.id}`;
@@ -726,9 +726,9 @@ function pickCount(bank, count, shQ, shO, prefix) {
     }
     if (cloned.type === "mcq") {
       const indexed = cloned.opts.map((text, origIdx) => ({ text, origIdx }));
-      const answerOrder = shO ? shuffle(indexed) : indexed;
-      cloned.opts = answerOrder.map(x => x.text);
-      cloned.ans = answerOrder.findIndex(x => x.origIdx === item.ans);
+      const ordered = shO ? shuffle(indexed) : indexed;
+      cloned.opts = ordered.map(x => x.text);
+      cloned.ans = ordered.findIndex(x => x.origIdx === item.ans);
     }
     return cloned;
   });
@@ -745,6 +745,10 @@ function buildSession() {
   const tfItems = pickCount(TF_BANK, tfN, shQ, shO, "t");
   const shortItems = pickCount(SHORT_BANK, shortN, shQ, shO, "s");
   const all = [...mcqItems, ...tfItems, ...shortItems];
+  const requestedTotal = [mcqN, tfN, shortN].reduce((n, v) => n + Math.max(0, parseInt(v, 10) || 0), 0);
+  if (all.length < requestedTotal) {
+    console.info(`Đã giới hạn ${requestedTotal} câu yêu cầu còn ${all.length} câu duy nhất có sẵn trong ngân hàng đã chọn.`);
+  }
 
   if (groupMode === "type") {
     sessionSections = [
@@ -827,7 +831,8 @@ function renderHomeFilters() {
   const mcqN = Math.max(0, parseInt(document.getElementById("mcqCountInput").value, 10) || 0);
   const tfN = Math.max(0, parseInt(document.getElementById("tfCountInput").value, 10) || 0);
   const shortN = Math.max(0, parseInt(document.getElementById("shortCountInput").value, 10) || 0);
-  document.getElementById("homeTotalInfo").textContent = `Tổng: ${mcqN + tfN + shortN} câu (${mcqN} TN • ${tfN} ĐS • ${shortN} TLN)`;
+  const available = [MCQ_BANK, TF_BANK, SHORT_BANK].reduce((sum, bank) => sum + bank.filter(q => selectedLessons.has(q.lesson)).length, 0);
+  document.getElementById("homeTotalInfo").textContent = `Yêu cầu: ${mcqN + tfN + shortN} câu (${mcqN} TN • ${tfN} ĐS • ${shortN} TLN) • Ngân hàng đã chọn: ${available} câu`;
 }
 
 function renderSections() {
@@ -1004,10 +1009,6 @@ function showHome() {
 }
 
 function startQuiz() {
-  if (selectedLessons.size === 0) {
-    alert("Bạn hãy chọn ít nhất một bài học trước khi bắt đầu.");
-    return;
-  }
   buildSession();
   elapsedSec = 0;
   startTimer();
@@ -1036,31 +1037,36 @@ document.querySelectorAll(".preset-row").forEach(row => {
   document.getElementById(id).oninput = renderHomeFilters;
 });
 
-// Gắn trực tiếp handler cho nút bắt đầu để tương thích Safari/Chrome mobile và WebView.
-// Hàm được công khai trên window để fallback inline cũng hoạt động.
-window.startQuiz = startQuiz;
+// Dùng addEventListener để tương thích ổn định với trình duyệt di động.
 const startButton = document.getElementById("startQuizBtn");
 if (startButton) {
-  startButton.type = "button";
-  startButton.disabled = false;
-  startButton.style.pointerEvents = "auto";
-  startButton.onclick = (event) => {
+  const begin = (event) => {
     if (event) { event.preventDefault(); event.stopPropagation(); }
-    startQuiz();
+    if (startButton.dataset.busy === "1") return;
+    startButton.dataset.busy = "1";
+    try {
+      if (selectedLessons.size === 0) {
+        alert("Bạn hãy chọn ít nhất một bài học trước khi bắt đầu.");
+        return;
+      }
+      const requested = ["mcqCountInput", "tfCountInput", "shortCountInput"]
+        .reduce((n, id) => n + Math.max(0, parseInt(document.getElementById(id).value, 10) || 0), 0);
+      if (!requested) {
+        alert("Bạn hãy chọn số câu lớn hơn 0 ở ít nhất một phần.");
+        return;
+      }
+      startQuiz();
+    } finally {
+      window.setTimeout(() => { startButton.dataset.busy = "0"; }, 250);
+    }
   };
+  startButton.addEventListener("click", begin, { passive: false });
+  startButton.addEventListener("touchend", (event) => {
+    // Một số trình duyệt webview di động không phát click ổn định sau touch.
+    if (event.cancelable) event.preventDefault();
+    begin(event);
+  }, { passive: false });
 }
-const selectAllLessonsButton = document.getElementById("selectAllLessonsBtn");
-const clearLessonsButton = document.getElementById("clearLessonsBtn");
-if (selectAllLessonsButton) selectAllLessonsButton.onclick = () => {
-  selectedLessons = new Set(LESSONS);
-  renderHomeFilters();
-};
-if (clearLessonsButton) clearLessonsButton.onclick = () => {
-  selectedLessons = new Set();
-  renderHomeFilters();
-};
-const clearQuestionHistoryButton = document.getElementById("clearQuestionHistoryBtn");
-if (clearQuestionHistoryButton) clearQuestionHistoryButton.onclick = clearQuestionHistory;
 document.getElementById("homeBtn").onclick = () => { stopTimer(); showHome(); };
 document.getElementById("shuffleTopBtn").onclick = startQuiz;
 
@@ -1072,6 +1078,15 @@ document.getElementById("resetTopBtn").onclick = () => {
   renderSections();
   updateHud();
 };
+
+document.getElementById("selectAllLessonsBtn").addEventListener("click", () => {
+  selectedLessons = new Set(LESSONS);
+  renderHomeFilters();
+});
+document.getElementById("clearLessonsBtn").addEventListener("click", () => {
+  selectedLessons.clear();
+  renderHomeFilters();
+});
 
 renderHomeFilters();
 
